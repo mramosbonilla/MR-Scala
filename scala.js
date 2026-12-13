@@ -448,10 +448,103 @@ function updateReviewGuide() {
     }
   }
 }
+let cadRepairPreview = null;
+const cadSegment = e => e.kind === "line" && e.points.length === 2 && typeof e.sourceLayer === "string";
+const repairable = e => cadSegment(e) && e.status === "proposed" && structural(e) &&
+  !e.locked && !e.protected && !/junt|joint|gap|vano|opening|(?:^|[-_])ptas(?:$|[-_])|glaz/i.test(e.sourceLayer);
+const lastCadRepair = l => l.geometryRepairs?.findLast(repair=>!repair.undoneAt);
+const repairEndIndex = {a:0, b:1};
+const samePoint = (a,b) => a.x === b.x && a.y === b.y;
+
+function cadRepairProposals(l, tolerance) {
+  const segments = [], openings = [];
+  for (const e of l.elements) {
+    if (e.status === "excluded") continue;
+    if (opening(e) || (cadSegment(e) && /junt|joint|gap|vano|opening|(?:^|[-_])ptas(?:$|[-_])|glaz/i.test(e.sourceLayer))) {
+      openings.push(bounds(e.points));
+    }
+    if (cadSegment(e)) {
+      segments.push({id:e.id, layer:e.sourceLayer, a:e.points[0], b:e.points[1], protected:!repairable(e)});
+    }
+  }
+  return globalThis.MRScalaRepair.propose(segments,tolerance).filter(({point}) =>
+    !openings.some(box => point.x >= box.x-2*tolerance && point.x <= box.right+2*tolerance &&
+      point.y >= box.y-2*tolerance && point.y <= box.bottom+2*tolerance));
+}
+
+function activeCadRepair() {
+  return cadRepairPreview?.level === current() && view === "review" ? cadRepairPreview : null;
+}
+
+function updateCadRepair(reviewingPlant) {
+  const l = current(), preview = reviewingPlant && activeCadRepair();
+  const last = lastCadRepair(l);
+  $("cadRepairPanel").hidden = !reviewingPlant || !l.elements.some(cadSegment);
+  $("repairUndo").hidden = !last;
+  $("repairNext").hidden = !preview || preview.items.length < 2;
+  $("repairApply").hidden = !preview?.items.length;
+  const proposal = preview?.items[preview.index];
+  $("repairStatus").textContent = proposal
+    ? "Propuesta " + (preview.index+1) + " de " + preview.items.length + " · Separación " +
+      (proposal.distance*preview.factor*1000).toLocaleString("es",{maximumSignificantDigits:4}) +
+      " mm. El círculo naranja marca el punto de unión sobre el original."
+    : preview ? "No se encontraron uniones compatibles con esta tolerancia."
+    : last && $("cadRepairPanel").open ? "El trazo naranja discontinuo indica los extremos previos a la última reparación."
+    : "Calibra el plano con dos cotas. Se revisan líneas CAD propuestas de muros y columnas.";
+}
+
+$("cadRepairPanel").ontoggle = () => refresh();
+$("repairScan").onclick = () => {
+  const l = current(), {factor} = scaleInfo(l), mm = numeric($("repairTolerance"));
+  if (!factor) return notify("Registra al menos dos cotas coherentes para calibrar el DXF.");
+  if (!positive(mm) || mm < 0.000001 || mm > 1) return notify("Escribe una tolerancia entre 0.000001 mm y 1 mm.");
+  const tolerance = (mm/1000)/factor;
+  cadRepairPreview = {level:l,tolerance,factor,index:0,items:cadRepairProposals(l,tolerance)};
+  refresh();
+};
+$("repairTolerance").oninput = () => {cadRepairPreview=null;refresh();};
+$("repairNext").onclick = () => {
+  const preview = activeCadRepair();
+  if (!preview?.items.length) return;
+  preview.index = (preview.index+1)%preview.items.length;
+  refresh();
+};
+$("repairApply").onclick = () => {
+  const l = current(), preview = activeCadRepair(), proposal = preview?.items[preview.index];
+  if (!proposal) return;
+  const matches = p => p.from.id === proposal.from.id && p.from.end === proposal.from.end &&
+    p.to.id === proposal.to.id && p.to.end === proposal.to.end && samePoint(p.point,proposal.point);
+  if (scaleInfo(l).factor !== preview.factor || !cadRepairProposals(l,preview.tolerance).some(matches)) {
+    cadRepairPreview=null;refresh();return notify("La geometría o la escala cambió. Vuelve a buscar microseparaciones.");
+  }
+  const changes = [proposal.from,proposal.to].map(({id,end}) => {
+    const piece = l.elements.find(e=>e.id===id), index = repairEndIndex[end];
+    const before = piece.points[index];
+    piece.points[index] = {...proposal.point};
+    return {id,index,before};
+  });
+  (l.geometryRepairs ??= []).push({changes,point:proposal.point,date:new Date().toISOString()});
+  cadRepairPreview=null;l.coverage=false;invalidate(l);refresh();
+  notify("Reparación guardada. Puedes deshacerla antes de confirmar las piezas.");
+};
+$("repairUndo").onclick = () => {
+  const l = current(), last = lastCadRepair(l);
+  if (!last) return;
+  const pieces = last.changes.map(change=>l.elements.find(e=>e.id===change.id));
+  if (pieces.some((e,i)=>!e || !repairable(e) || !samePoint(e.points[last.changes[i].index],last.point))) {
+    return notify("Las piezas cambiaron o se confirmaron después de la reparación.");
+  }
+  last.changes.forEach(({index,before},i)=>{pieces[i].points[index]={...before};});
+  last.undoneAt=new Date().toISOString();
+  cadRepairPreview=null;l.coverage=false;invalidate(l);refresh();
+  notify("Se restauraron los dos extremos originales.");
+};
+
 function refresh() {
   const l=current(), e=element();
   const reviewingPlant=view==="review" && (!l.sources[sourceIndex]||l.sources[sourceIndex].kind==="Planta");
   $("layerReview").hidden=!reviewingPlant;
+  updateCadRepair(reviewingPlant);
   $("snapReview").hidden=!reviewingPlant||!snappedWalls.length;
   $("snapCount").textContent=["wallRectangle","wallStrip"].includes(tool)?"Tramo listo para revisar":snappedWalls.length===1?"1 tramo detectado en la imagen":snappedWalls.length+" tramos detectados en la imagen";
   $("excludedLabel").hidden=!reviewingPlant||!l.elements.some(e=>e.layer===activeLayer&&e.status==="excluded");
@@ -909,7 +1002,7 @@ for (const key of ["add","repeat"]) $(key).onclick=()=>{
   const old=current();
   const result=key==="repeat" ? clone(old) : level();
   result.id=id();result.name=name.trim();result.approved=null;result.coverage=false;
-  if(key==="repeat") result.repeatedFrom=old.id;
+  if(key==="repeat") {result.repeatedFrom=old.id;delete result.geometryRepairs;}
   else if(old.approved && confirm("¿Copiar las piezas confirmadas del nivel actual para revisar cuáles coinciden?")) {
     result.elements=clone(live(old).filter(e=>e.status==="confirmed"));
     result.elements.forEach(e=>e.status="proposed");
@@ -1162,6 +1255,11 @@ function validProject(p) {
         (e.leaves==null||(Number.isInteger(e.leaves)&&e.leaves>=1&&e.leaves<=20))&&
         ["area","line"].includes(e.kind)&&Array.isArray(e.points)&&e.points.length>=(e.kind==="area"?3:2)&&e.points.every(point)&&
         (e.swing==null||(point(e.swing.hinge)&&point(e.swing.latch)&&Number.isFinite(e.swing.delta)))) &&
+      (l.geometryRepairs===undefined || (Array.isArray(l.geometryRepairs) && l.geometryRepairs.every(repair=>
+        point(repair?.point) && typeof repair.date==="string" &&
+        (repair.undoneAt===undefined || typeof repair.undoneAt==="string") && Array.isArray(repair.changes) &&
+        repair.changes.length===2 && repair.changes.every(change=>typeof change?.id==="string" &&
+          [0,1].includes(change.index) && point(change.before))))) &&
       Array.isArray(l.measures)&&l.measures.length<=3&&l.measures.every(m=>Array.isArray(m)&&point(m[0])&&point(m[1])&&positive(m[2])));
 }
 $("projectFile").onchange=async()=>{
@@ -1308,6 +1406,24 @@ function planPaint() {
     }
     pen.globalAlpha=1;pen.setLineDash([]);
     if(view==="review") {
+      const preview = activeCadRepair();
+      const proposal = preview?.items[preview.index];
+      if (!$("cadRepairPanel").hidden && $("cadRepairPanel").open) {
+        pen.strokeStyle="#cf620a";pen.lineWidth=2/camera.scale;
+        if (proposal) {
+          pen.beginPath();pen.arc(proposal.point.x,proposal.point.y,9/camera.scale,0,Math.PI*2);pen.stroke();
+        } else {
+          const last = lastCadRepair(current());
+          pen.setLineDash([5/camera.scale,4/camera.scale]);
+          for (const change of last?.changes || []) {
+            const piece = elements.find(e=>e.id===change.id);
+            if (!piece || piece.status==="excluded" || !cadSegment(piece) ||
+                !samePoint(piece.points[change.index],last.point)) continue;
+            trace([change.before,piece.points[1-change.index]],false);pen.stroke();
+          }
+          pen.setLineDash([]);
+        }
+      }
       for(const points of snappedWalls){
         pen.strokeStyle="#0b54d5";pen.fillStyle="#0b54d54f";pen.lineWidth=3/camera.scale;
         trace(points,true);pen.fill();pen.stroke();

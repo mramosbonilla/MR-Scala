@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#10234b"><title>MR Scala</title><link rel="manifest" href="./manifest.webmanifest?v=0.37"><link rel="apple-touch-icon" sizes="180x180" href="./scala-fachada-180.png"><link rel="icon" href="./scala-fachada-192.png"><link rel="stylesheet" href="style.css?v=0.37"><script src="scala.js?v=0.37" defer></script></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#10234b"><title>MR Scala</title><link rel="manifest" href="./manifest.webmanifest?v=0.38"><link rel="apple-touch-icon" sizes="180x180" href="./scala-fachada-180.png"><link rel="icon" href="./scala-fachada-192.png"><link rel="stylesheet" href="style.css?v=0.38"><script src="geometry-repair.js?v=0.38" defer></script><script src="scala.js?v=0.38" defer></script></head>
 <body>
-<header><a class="brand" href="./">MR<span>Scala</span></a><span class="version">Estudio de planos · 0.37</span><div class="files"><button id="new">Nuevo</button><button id="open">Mis proyectos</button><button id="importDirect">Importar</button><button id="save">Exportar copia</button></div></header>
+<header><a class="brand" href="./">MR<span>Scala</span></a><span class="version">Estudio de planos · 0.38</span><div class="files"><button id="new">Nuevo</button><button id="open">Mis proyectos</button><button id="importDirect">Importar</button><button id="save">Exportar copia</button></div></header>
 <dialog id="coverDialog" aria-label="MR Scala">
   <img src="./caratula.webp" alt="MR Scala. Del plano al espacio. Fachada frontal en dibujo técnico y maqueta." width="1122" height="1402">
   <div class="cover-actions">
@@ -64,6 +64,17 @@
   </div>
   <label id="excludedLabel" hidden><span><input id="showExcluded" type="checkbox"> Ver piezas excluidas</span></label>
   <p class="review-guide" id="reviewGuide" role="status" hidden></p>
+  <details id="cadRepairPanel" hidden>
+    <summary>Reparar microseparaciones CAD</summary>
+    <div class="layerReviewBar">
+      <label>Tolerancia (mm) <input id="repairTolerance" type="number" inputmode="decimal" min="0.000001" max="1" step="any" value="0.01"></label>
+      <button id="repairScan" type="button">Buscar microseparaciones</button>
+      <button id="repairNext" type="button" hidden>Siguiente propuesta</button>
+      <button id="repairApply" type="button" hidden>Aplicar propuesta</button>
+      <button id="repairUndo" type="button" hidden>Deshacer última reparación</button>
+    </div>
+    <p id="repairStatus" class="review-guide" role="status"></p>
+  </details>
   <div id="groupSelection" class="layerReviewBar" hidden>
     <span id="groupCount" role="status"></span>
     <label>Capa de destino <select id="groupDestination"></select></label>
