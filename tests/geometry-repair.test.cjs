@@ -49,3 +49,18 @@ test("scans 50,000 CAD segments with results across spatial cell boundaries", ()
   assert.equal(propose(lines,0.001).length,25_000);
   console.log("50,000 segments in",Math.round(performance.now()-start),"ms");
 });
+
+test("only isolated simple closed rings are proposed as contour candidates", () => {
+  const {closedContours} = globalThis.MRScalaRepair;
+  const ring = [segment("a",0,0,4,0),segment("b",4,4,4,0),
+    segment("c",0,4,4,4),segment("d",0,0,0,4)];
+  const otherLayer = ring.map(edge=>({...edge,id:"other-"+edge.id,layer:"A-WALL-DETAIL"}));
+  assert.deepEqual(closedContours([...ring,...otherLayer]).map(c=>c.ids.length),[4,4]);
+  assert.deepEqual(closedContours(ring.slice(1)),[]);
+  assert.deepEqual(closedContours([...ring,segment("branch",4,4,8,4)]),[]);
+  assert.deepEqual(closedContours([...ring,segment("duplicate",0,0,4,0)]),[]);
+  assert.deepEqual(closedContours([...ring.slice(1),{...ring[0],confirmed:true}]),[]);
+  const crossed = [segment("a",0,0,3,4),segment("b",3,4,0,4),
+    segment("c",0,4,4,0),segment("d",4,0,0,0)];
+  assert.deepEqual(closedContours(crossed),[]);
+});

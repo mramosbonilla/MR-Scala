@@ -90,5 +90,76 @@
     return proposals;
   }
 
-  root.MRScalaRepair = Object.freeze({propose});
+  const pointKey = p => p.x + "," + p.y;
+  const turn = (a,b,c) => cross(subtract(b,a),subtract(c,a));
+
+  function simpleRing(points) {
+    const edges = points.map((a,i)=>{
+      const b = points[(i+1)%points.length];
+      return {a,b,i,left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),
+        top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)};
+    }).sort((a,b)=>a.left-b.left);
+    for (let i=0;i<edges.length;i++) {
+      const a=edges[i];
+      for (let j=i+1;j<edges.length && edges[j].left<=a.right;j++) {
+        const b=edges[j];
+        const separation=Math.abs(a.i-b.i);
+        if (separation===1 || separation===points.length-1 || a.bottom<b.top || b.bottom<a.top) continue;
+        if (Math.sign(turn(a.a,a.b,b.a))*Math.sign(turn(a.a,a.b,b.b))<=0 &&
+            Math.sign(turn(b.a,b.b,a.a))*Math.sign(turn(b.a,b.b,a.b))<=0) return false;
+      }
+    }
+    const origin=points[0];
+    return edges.reduce((sum,{a,b})=>sum+turn(origin,a,b),0)!==0;
+  }
+
+  function closedContours(segments) {
+    const layers = new Map(), contours = [];
+    for (const segment of segments) {
+      const {a,b,layer,id} = segment;
+      if (!id || !layer || !finitePoint(a) || !finitePoint(b) || pointKey(a)===pointKey(b)) continue;
+      if (!layers.has(layer)) layers.set(layer,{segments:[],vertices:new Map()});
+      const group=layers.get(layer);
+      const edge={...segment,keys:[pointKey(a),pointKey(b)]};
+      group.segments.push(edge);
+      for (const key of edge.keys) {
+        if (!group.vertices.has(key)) group.vertices.set(key,[]);
+        group.vertices.get(key).push(edge);
+      }
+    }
+    for (const [layer,{segments:edges,vertices}] of layers) {
+      const visited=new Set();
+      for (const start of edges) {
+        if (visited.has(start)) continue;
+        const component=[start];
+        visited.add(start);
+        const searched=new Set();
+        for (const edge of component) {
+          for (const key of edge.keys) {
+            if (searched.has(key)) continue;
+            searched.add(key);
+            for (const next of vertices.get(key)) {
+              if (visited.has(next)) continue;
+              component.push(next);visited.add(next);
+            }
+          }
+        }
+        if (component.length<3 || component.some(edge=>edge.protected || edge.locked || edge.confirmed ||
+            edge.keys.some(key=>vertices.get(key).length!==2))) continue;
+        const points=[], ids=[];
+        let edge=start, key=start.keys[0];
+        do {
+          const forward=edge.keys[0]===key;
+          points.push({...edge[forward?"a":"b"]});
+          ids.push(edge.id);
+          key=edge.keys[forward?1:0];
+          edge=vertices.get(key).find(candidate=>candidate!==edge);
+        } while (edge!==start);
+        if (simpleRing(points)) contours.push({layer,points,ids});
+      }
+    }
+    return contours;
+  }
+
+  root.MRScalaRepair = Object.freeze({propose,closedContours});
 })(globalThis);

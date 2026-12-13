@@ -1,9 +1,9 @@
 const scope = new URL(self.registration.scope);
 const cachePrefix = 'mr-scala:' + scope.pathname + ':';
-const cacheName = cachePrefix + '0.38';
+const cacheName = cachePrefix + '0.38.1';
 const staticUrls = [
-  './', './index.html', './style.css?v=0.38', './scala.js?v=0.38', './geometry-repair.js?v=0.38',
-  './manifest.webmanifest?v=0.38', './caratula.webp', './scala-fachada-180.png', './scala-fachada-192.png', './scala-fachada-512.png'
+  './', './index.html', './style.css?v=0.38.1', './scala.js?v=0.38.1', './geometry-repair.js?v=0.38.1',
+  './manifest.webmanifest?v=0.38.1', './caratula.webp', './scala-fachada-180.png', './scala-fachada-192.png', './scala-fachada-512.png'
 ].map(path => new URL(path, scope).href);
 const assets = new Set(staticUrls);
 

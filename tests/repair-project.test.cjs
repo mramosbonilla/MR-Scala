@@ -56,11 +56,23 @@ test("DXF repair preview, project round trip, undo and protection", () => {
       $("repairUndo").onclick();
       const restored=JSON.stringify(current().elements)===original;
       const audited=Boolean(current().geometryRepairs[0].undoneAt);
-      return JSON.stringify({legacy,asksForScale,candidates,previewUntouched,joined,protectedUntouched,valid,restored,audited});
+      const reopened=current();
+      reopened.elements.push(...parseDXF([
+        0,"SECTION",2,"ENTITIES",...line("A-WALL",300,400,200),...line("A-WALL",300,400,300),
+        0,"LINE",8,"A-WALL",10,300,20,200,11,300,21,300,
+        0,"LINE",8,"A-WALL",10,400,20,200,11,400,21,300,
+        0,"ENDSEC",0,"EOF"
+      ].join("\\n")));
+      const beforeContour=JSON.stringify(reopened.elements);
+      $("contourScan").onclick();
+      const contourCount=cadContourPreview.items.length;
+      const contourUntouched=JSON.stringify(reopened.elements)===beforeContour;
+      return JSON.stringify({legacy,asksForScale,candidates,previewUntouched,joined,protectedUntouched,
+        valid,restored,audited,contourCount,contourUntouched});
     })()
   `,context);
   assert.deepEqual(JSON.parse(result),{
     legacy:true,asksForScale:true,candidates:1,previewUntouched:true,joined:true,
-    protectedUntouched:true,valid:true,restored:true,audited:true
+    protectedUntouched:true,valid:true,restored:true,audited:true,contourCount:1,contourUntouched:true
   });
 });

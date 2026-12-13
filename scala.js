@@ -279,7 +279,7 @@ function checks(l) {
   }
   return {plan,model};
 }
-function invalidate(l=current()) { l.approved=null;scene=null;saveLocal(); }
+function invalidate(l=current()) { cadContourPreview=null;l.approved=null;scene=null;saveLocal(); }
 function option(parent,text,value) { const opt=new Option(text,value);parent.add(opt); }
 function wallStrip(a,b,c) {
   const length=distance(a,b);
@@ -448,7 +448,7 @@ function updateReviewGuide() {
     }
   }
 }
-let cadRepairPreview = null;
+let cadRepairPreview = null, cadContourPreview = null;
 const cadSegment = e => e.kind === "line" && e.points.length === 2 && typeof e.sourceLayer === "string";
 const repairable = e => cadSegment(e) && e.status === "proposed" && structural(e) &&
   !e.locked && !e.protected && !/junt|joint|gap|vano|opening|(?:^|[-_])ptas(?:$|[-_])|glaz/i.test(e.sourceLayer);
@@ -456,18 +456,21 @@ const lastCadRepair = l => l.geometryRepairs?.findLast(repair=>!repair.undoneAt)
 const repairEndIndex = {a:0, b:1};
 const samePoint = (a,b) => a.x === b.x && a.y === b.y;
 
+function cadSegments(l) {
+  return live(l).filter(cadSegment).map(e=>({
+    id:e.id, layer:e.sourceLayer, a:e.points[0], b:e.points[1], protected:!repairable(e)
+  }));
+}
+
 function cadRepairProposals(l, tolerance) {
-  const segments = [], openings = [];
+  const openings = [];
   for (const e of l.elements) {
     if (e.status === "excluded") continue;
     if (opening(e) || (cadSegment(e) && /junt|joint|gap|vano|opening|(?:^|[-_])ptas(?:$|[-_])|glaz/i.test(e.sourceLayer))) {
       openings.push(bounds(e.points));
     }
-    if (cadSegment(e)) {
-      segments.push({id:e.id, layer:e.sourceLayer, a:e.points[0], b:e.points[1], protected:!repairable(e)});
-    }
   }
-  return globalThis.MRScalaRepair.propose(segments,tolerance).filter(({point}) =>
+  return globalThis.MRScalaRepair.propose(cadSegments(l),tolerance).filter(({point}) =>
     !openings.some(box => point.x >= box.x-2*tolerance && point.x <= box.right+2*tolerance &&
       point.y >= box.y-2*tolerance && point.y <= box.bottom+2*tolerance));
 }
@@ -483,6 +486,13 @@ function updateCadRepair(reviewingPlant) {
   $("repairUndo").hidden = !last;
   $("repairNext").hidden = !preview || preview.items.length < 2;
   $("repairApply").hidden = !preview?.items.length;
+  const contours = reviewingPlant && cadContourPreview?.level===l ? cadContourPreview : null;
+  const contour = contours?.items[contours.index];
+  $("contourNext").hidden = !contours || contours.items.length<2;
+  $("contourStatus").textContent = contour
+    ? "Contorno " + (contours.index+1) + " de " + contours.items.length +
+      " · " + contour.ids.length + " segmentos · " + contour.layer
+    : contours ? "No se encontraron contornos cerrados de muros o columnas sin ramificaciones." : "";
   const proposal = preview?.items[preview.index];
   $("repairStatus").textContent = proposal
     ? "Propuesta " + (preview.index+1) + " de " + preview.items.length + " · Separación " +
@@ -493,12 +503,25 @@ function updateCadRepair(reviewingPlant) {
     : "Calibra el plano con dos cotas. Se revisan líneas CAD propuestas de muros y columnas.";
 }
 
+$("contourScan").onclick = () => {
+  const l = current();
+  cadRepairPreview=null;
+  cadContourPreview={level:l,index:0,items:globalThis.MRScalaRepair.closedContours(cadSegments(l))};
+  refresh();
+};
+$("contourNext").onclick = () => {
+  const preview=cadContourPreview;
+  if (preview?.level!==current() || !preview.items.length) return;
+  preview.index=(preview.index+1)%preview.items.length;
+  refresh();
+};
 $("cadRepairPanel").ontoggle = () => refresh();
 $("repairScan").onclick = () => {
   const l = current(), {factor} = scaleInfo(l), mm = numeric($("repairTolerance"));
   if (!factor) return notify("Registra al menos dos cotas coherentes para calibrar el DXF.");
   if (!positive(mm) || mm < 0.000001 || mm > 1) return notify("Escribe una tolerancia entre 0.000001 mm y 1 mm.");
   const tolerance = (mm/1000)/factor;
+  cadContourPreview=null;
   cadRepairPreview = {level:l,tolerance,factor,index:0,items:cadRepairProposals(l,tolerance)};
   refresh();
 };
@@ -1410,7 +1433,11 @@ function planPaint() {
       const proposal = preview?.items[preview.index];
       if (!$("cadRepairPanel").hidden && $("cadRepairPanel").open) {
         pen.strokeStyle="#cf620a";pen.lineWidth=2/camera.scale;
-        if (proposal) {
+        const contour = cadContourPreview?.level===current() && cadContourPreview.items[cadContourPreview.index];
+        if (contour) {
+          pen.strokeStyle="#137a6a";pen.lineWidth=3/camera.scale;
+          trace(contour.points,true);pen.stroke();
+        } else if (proposal) {
           pen.beginPath();pen.arc(proposal.point.x,proposal.point.y,9/camera.scale,0,Math.PI*2);pen.stroke();
         } else {
           const last = lastCadRepair(current());
